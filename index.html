@@ -219,6 +219,24 @@
       background: rgba(149, 202, 255, 0.4);
       border-top-color: #f6fbff;
     }
+    /* Deeper shades for the expected amount in that hour:
+       moderate 2.5–7.6 mm, heavy over 7.6 mm (light keeps the base colours). */
+    .precip-bar.moderate { background: #4f97c9; border-top-color: #2a6a96; }
+    .precip-bar.heavy    { background: #24618f; border-top-color: #12395a; }
+    .precip-bar-wrap.night .precip-bar.moderate { background: rgba(149, 202, 255, 0.65); }
+    .precip-bar-wrap.night .precip-bar.heavy    { background: rgba(149, 202, 255, 0.9); }
+    /* Lightning bolt above hours with a thunderstorm in the forecast. */
+    .storm-bolt {
+      position: absolute;
+      top: 2px;
+      left: 50%;
+      width: 14px;
+      height: 20px;
+      margin-left: -7px;
+      z-index: 4;
+      pointer-events: none;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 20'%3E%3Cpath d='M8.5 0.5 1 11h5l-1.5 8.5L13 8H8l2-7.5z' fill='%23ffc61a' stroke='%23664a00' stroke-width='0.8' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center / contain;
+    }
     .wind-arrow {
       position: absolute;
       left: 50%;
@@ -371,7 +389,8 @@
       '?latitude=-33.774&longitude=151.220&timezone=Australia%2FSydney' +
       '&timeformat=unixtime&forecast_days=7' +
       '&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset' +
-      '&hourly=temperature_2m,precipitation_probability,wind_speed_10m,wind_direction_10m';
+      '&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,' +
+      'wind_speed_10m,wind_direction_10m';
     var FORECAST_REFRESH_MS = 30 * 60 * 1000;
     var PRECIP_HOURS        = 24;   // hours visible at once
     var PRECIP_TOTAL_HOURS  = 72;   // hours loaded into the swipeable strip
@@ -828,7 +847,8 @@
         out.push({
           time: isoOf(h.time[i]),
           temp: (typeof h.temperature_2m[i] === 'number') ? h.temperature_2m[i] : null,
-          rain: { chance: h.precipitation_probability[i] },
+          rain: { chance: h.precipitation_probability[i], amount: h.precipitation[i] },
+          storm: h.weather_code[i] >= 95 && h.weather_code[i] <= 99,
           wind: { direction: compassOf(h.wind_direction_10m[i]),
                   speed_kilometre: (typeof speed === 'number') ? speed : 0 }
         });
@@ -1061,8 +1081,14 @@
         var wrap = document.createElement('div');
         wrap.className = 'precip-bar-wrap' + (night ? ' night' : '');
         var bar = document.createElement('div');
-        bar.className = 'precip-bar';
+        var mm = (h.rain && typeof h.rain.amount === 'number') ? h.rain.amount : 0;
+        bar.className = 'precip-bar' + (mm > 7.6 ? ' heavy' : mm >= 2.5 ? ' moderate' : '');
         wrap.appendChild(bar);
+        if (h.storm) {
+          var bolt = document.createElement('div');
+          bolt.className = 'storm-bolt';
+          wrap.appendChild(bolt);
+        }
 
         var w = h.wind || {};
         var arrow = document.createElement('img');
