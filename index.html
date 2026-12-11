@@ -75,8 +75,8 @@
       margin-bottom: 4px;
     }
     .forecast-temps { font-size: 30px; }
-    .forecast-temps .max { color: #fff; font-size: 42px; font-weight:400;}
-    .forecast-temps .min { color: #b3b3b3; margin-left: 6px; }
+    .forecast-temps .max { color: #fff; font-size: 42px; font-weight:400; margin-left: 6px; }
+    .forecast-temps .min { color: #b3b3b3; }
 
     /* ───── precipitation chance (24h window over ~72h, swipeable) ───── */
     .precip {
@@ -711,17 +711,18 @@
 
       var temps = document.createElement('div');
       temps.className = 'forecast-temps';
-      if (day.temp_max !== null && day.temp_max !== undefined) {
-        var max = document.createElement('span');
-        max.className = 'max';
-        max.textContent = day.temp_max + '°';
-        temps.appendChild(max);
-      }
+      // Low first (small), then high (large).
       if (day.temp_min !== null && day.temp_min !== undefined) {
         var min = document.createElement('span');
         min.className = 'min';
         min.textContent = day.temp_min + '°';
         temps.appendChild(min);
+      }
+      if (day.temp_max !== null && day.temp_max !== undefined) {
+        var max = document.createElement('span');
+        max.className = 'max';
+        max.textContent = day.temp_max + '°';
+        temps.appendChild(max);
       }
       cell.appendChild(temps);
       return cell;
