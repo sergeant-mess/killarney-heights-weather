@@ -29,6 +29,7 @@
 
     /* ───── forecast (2 rows × 4 days) ───── */
     .forecast {
+      position: relative;
       -webkit-flex: 0 0 15vh;
       flex: 0 0 15vh;
       display: -webkit-flex;
@@ -62,6 +63,10 @@
       color: #e8eaed;
     }
     .forecast-cell.today { background: rgba(255,255,255,0.06); }
+    .forecast-credit {
+      position: absolute; right: 6px; bottom: 3px;
+      font-size: 11px; color: #fff; opacity: 0.35; pointer-events: none;
+    }
     .forecast-day  { font-size: 35px; opacity: 0.9; margin-bottom: 4px; }
     .forecast-icon { width: 75px; height: 75px; margin-bottom: 4px; }
     .forecast-text-icon {
@@ -299,6 +304,7 @@
 <body>
   <section class="forecast">
     <div class="forecast-grid" id="forecast-grid"></div>
+    <div class="forecast-credit">Forecast: Open-Meteo</div>
   </section>
   <section class="precip">
     <div class="wind-strip precip-row" id="wind-strip"></div>
@@ -327,8 +333,13 @@
     var MINUTE_TICK_MS     = 100;
     var END_DWELL_MULT     = 3;
     var REFRESH_MS         = 5 * 60 * 1000;
-    var FORECAST_URL       = 'https://api.weather.bom.gov.au/v1/locations/r3gxc5/forecasts/daily';
-    var HOURLY_URL         = 'https://api.weather.bom.gov.au/v1/locations/r3gxc5/forecasts/hourly';
+    // Open-Meteo (the BOM blocked its old forecast API in Dec 2026). One call
+    // returns both the 7-day forecast and the hourly strip for Killarney Heights.
+    var FORECAST_URL       = 'https://api.open-meteo.com/v1/forecast' +
+      '?latitude=-33.774&longitude=151.220&timezone=Australia%2FSydney' +
+      '&timeformat=unixtime&forecast_days=7' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset' +
+      '&hourly=temperature_2m,precipitation_probability,wind_speed_10m,wind_direction_10m';
     var FORECAST_REFRESH_MS = 30 * 60 * 1000;
     var PRECIP_HOURS        = 24;   // hours visible at once
     var PRECIP_TOTAL_HOURS  = 72;   // hours loaded into the swipeable strip
@@ -649,7 +660,7 @@
 
       var dayEl = document.createElement('div');
       dayEl.className = 'forecast-day';
-      dayEl.textContent = isToday ? 'Today' : DAY_NAMES[new Date(day.date).getDay()];
+      dayEl.textContent = isToday ? 'Today' : DAY_NAMES[aestOf(new Date(day.date)).getUTCDay()];
       cell.appendChild(dayEl);
 
       var iconFile = ICON_MAP[day.icon_descriptor];
@@ -733,13 +744,77 @@
       return t < info.riseMs || t >= info.setMs;
     }
 
+    /* ───── Open-Meteo → the shapes the renderers expect ───── */
+    // Weather code (WMO) → ICON_MAP key.
+    function iconForCode(c) {
+      if (c === 0) return 'sunny';
+      if (c === 1 || c === 2) return 'mostly_sunny';
+      if (c === 3) return 'cloudy';
+      if (c === 45 || c === 48) return 'fog';
+      if (c === 51 || c === 53 || c === 80) return 'light_shower';
+      if (c === 55 || c === 81) return 'shower';
+      if (c === 82) return 'heavy_shower';
+      if ((c >= 56 && c <= 57) || (c >= 61 && c <= 67)) return 'rain';
+      if ((c >= 71 && c <= 77) || c === 85 || c === 86) return 'snow';
+      if (c >= 95 && c <= 99) return 'storm';
+      return null;
+    }
+
+    var COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE',
+                   'S','SSW','SW','WSW','W','WNW','NW','NNW'];
+    function compassOf(deg) {
+      if (typeof deg !== 'number') return '';
+      return COMPASS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
+    }
+
+    function isoOf(unixSec) {
+      return (typeof unixSec === 'number') ? new Date(unixSec * 1000).toISOString() : null;
+    }
+    function roundOrNull(v) { return (typeof v === 'number') ? Math.round(v) : null; }
+
+    function toDays(d) {
+      var out = [];
+      if (!d || !d.time) return out;
+      for (var i = 0; i < d.time.length; i++) {
+        out.push({
+          date: isoOf(d.time[i]),
+          icon_descriptor: iconForCode(d.weather_code[i]),
+          temp_max: roundOrNull(d.temperature_2m_max[i]),
+          temp_min: roundOrNull(d.temperature_2m_min[i]),
+          astronomical: { sunrise_time: isoOf(d.sunrise[i]), sunset_time: isoOf(d.sunset[i]) }
+        });
+      }
+      return out;
+    }
+
+    function toHours(h) {
+      var out = [];
+      if (!h || !h.time) return out;
+      for (var i = 0; i < h.time.length; i++) {
+        var speed = h.wind_speed_10m[i];
+        out.push({
+          time: isoOf(h.time[i]),
+          temp: (typeof h.temperature_2m[i] === 'number') ? h.temperature_2m[i] : null,
+          rain: { chance: h.precipitation_probability[i] },
+          wind: { direction: compassOf(h.wind_direction_10m[i]),
+                  speed_kilometre: (typeof speed === 'number') ? speed : 0 }
+        });
+      }
+      return out;
+    }
+
+    // One request fills the 7-day grid, sunrise/sunset and the hourly strip.
     function loadForecast() {
       fetchJson(FORECAST_URL, function (err, json) {
         try {
-          if (err || !json || !json.data) return;
-          sunMap = buildSunMap(json.data);
+          if (err || !json || !json.daily) return;
+          var daysData = toDays(json.daily);
+          if (!daysData.length) return;
+          sunMap = buildSunMap(daysData);
           applyTheme();
-          var days = json.data.slice(0, 7);
+          var hoursData = toHours(json.hourly);
+          if (hoursData.length) lastHourlyData = hoursData;
+          var days = daysData.slice(0, 7);
           var grid = document.getElementById('forecast-grid');
           while (grid.firstChild) grid.removeChild(grid.firstChild);
           for (var i = 0; i < days.length; i++) {
@@ -1168,16 +1243,6 @@
       }, false);
     })();
 
-    function loadHourly() {
-      fetchJson(HOURLY_URL, function (err, json) {
-        try {
-          if (err || !json || !json.data) return;
-          lastHourlyData = json.data;
-          renderHourly(true);
-        } catch (e) { /* keep the 30-min interval alive */ }
-      });
-    }
-
     // Loads PRECIP_TOTAL_HOURS starting at the current hour, so the strip
     // keeps advancing even if a refresh fails. Unless forced, only re-renders
     // when the first hour has changed. If the strip is scrolled ahead, the
@@ -1256,8 +1321,6 @@
     setInterval(safe(loadRadar), REFRESH_MS);
     safe(loadForecast)();
     setInterval(safe(loadForecast), FORECAST_REFRESH_MS);
-    safe(loadHourly)();
-    setInterval(safe(loadHourly), FORECAST_REFRESH_MS);
     setInterval(safe(function () { renderHourly(false); }), THEME_TICK_MS);
 
     // iOS suspends timers while the iPad sleeps or Safari is in the
@@ -1266,7 +1329,6 @@
       if (document.hidden) return;
       safe(applyTheme)();
       safe(loadForecast)();
-      safe(loadHourly)();
     }
     document.addEventListener('visibilitychange', onWake, false);
     window.addEventListener('pageshow', function (e) { if (e.persisted) onWake(); }, false);

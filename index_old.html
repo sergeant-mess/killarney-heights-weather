@@ -1,0 +1,1276 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <title>BOM Weather (Day &amp; Night)</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="KH Weather" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <style>
+    html, body {
+      margin: 0; padding: 0;
+      background: #000; color: #e8eaed;
+      font-family: -apple-system, system-ui, sans-serif;
+    }
+    body {
+      display: -webkit-box;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-box-orient: vertical;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ───── forecast (2 rows × 4 days) ───── */
+    .forecast {
+      -webkit-flex: 0 0 15vh;
+      flex: 0 0 15vh;
+      display: -webkit-flex;
+      display: flex;
+      width: 100%;
+      background: #10171e;
+    }
+    .forecast-grid {
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: row;
+      flex-direction: row;
+      width: 100%;
+      height: 100%;
+    }
+    .forecast-cell {
+      -webkit-flex: 1 1 0;
+      flex: 1 1 0;
+      height: 100%;
+      box-sizing: border-box;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      padding: 6px 0;
+      font-size: 16px;
+      color: #e8eaed;
+    }
+    .forecast-cell.today { background: rgba(255,255,255,0.06); }
+    .forecast-day  { font-size: 35px; opacity: 0.9; margin-bottom: 4px; }
+    .forecast-icon { width: 75px; height: 75px; margin-bottom: 4px; }
+    .forecast-text-icon {
+      font-size: 12px; opacity: 0.8; text-align: center;
+      min-height: 64px;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+    .forecast-temps { font-size: 30px; }
+    .forecast-temps .max { color: #fff; font-size: 42px; font-weight:400;}
+    .forecast-temps .min { color: #b3b3b3; margin-left: 6px; }
+
+    /* ───── precipitation chance (24h window over ~72h, swipeable) ───── */
+    .precip {
+      overflow: hidden;
+      -webkit-flex: 0 0 12vh;
+      flex: 0 0 12vh;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: column;
+      flex-direction: column;
+      width: 100%;
+      box-sizing: border-box;
+      margin-bottom:3px;
+      margin-bottom:2px;
+    }
+    /* The three rows are wider than the screen and slide together. */
+    .precip-row {
+      will-change: transform;
+      -webkit-transform: translate3d(0, 0, 0);
+      transform: translate3d(0, 0, 0);
+    }
+    .wind-strip {
+      background: #10171e;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: row;
+      flex-direction: row;
+      -webkit-flex: 0 0 40px;
+      flex: 0 0 40px;
+      height: 40px;
+      width: 100%;
+      padding: 0 2px;
+      box-sizing: border-box;
+    }
+    .wind-cell {
+      -webkit-flex: 1 1 0;
+      flex: 1 1 0;
+      height: 40px;
+      position: relative;
+    }
+    .precip-bars {
+      background-color: #d4ecff;
+      position: relative;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: row;
+      flex-direction: row;
+      -webkit-flex: 1 1 auto;
+      flex: 1 1 auto;
+      -webkit-align-items: flex-end;
+      align-items: flex-end;
+      width: 100%;
+      padding: 0 2px;
+      box-sizing: border-box;
+    }
+    .night-overlay {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: #1b3f5d;
+      z-index: 1;
+      pointer-events: none;
+    }
+    .precip-labels-bot {
+      background: #10171e;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-flex-direction: row;
+      flex-direction: row;
+      width: 100%;
+      height: 25px;
+      font-size: 25px;
+      line-height: 30px;
+      color: #e5e5e5;
+      margin-bottom: 6px;
+      padding: 0 2px;
+      box-sizing: border-box;
+    }
+    .precip-cell {
+      -webkit-flex: 1 1 0;
+      flex: 1 1 0;
+      text-align: center;
+      white-space: nowrap;
+      overflow: visible;
+    }
+    .precip-bar-wrap {
+      -webkit-flex: 1 1 0;
+      flex: 1 1 0;
+      height: 100%;
+      position: relative;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: flex-end;
+      align-items: flex-end;
+      padding: 0 1px;
+      box-sizing: border-box;
+    }
+    .precip-bar {
+      width: 100%;
+      background: rgb(139, 197, 231);
+      border-top: 3px solid #4387b2;
+      min-height: 2px;
+      position: relative;
+      z-index: 2;
+      box-sizing: border-box;
+    }
+    .precip-bar-wrap.night .precip-bar {
+      background: rgba(149, 202, 255, 0.4);
+      border-top-color: #f6fbff;
+    }
+    .wind-arrow {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      height: auto;
+      transform-origin: 50% 50%;
+      -webkit-transform-origin: 50% 50%;
+      -webkit-transition: -webkit-transform 200ms ease, width 200ms ease;
+      transition: transform 200ms ease, width 200ms ease;
+      pointer-events: none;
+    }
+    .temp-line {
+      position: absolute;
+      left: 0;
+      top: 0;
+      z-index: 3;
+      pointer-events: none;
+      overflow: visible;
+    }
+
+    /* ───── radar map (fills the rest) ───── */
+    main {
+      -webkit-box-flex: 1;
+      -webkit-flex: 1 1 auto;
+      flex: 1 1 auto;
+      display: -webkit-box;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-box-pack: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      -webkit-box-align: start;
+      -webkit-align-items: flex-start;
+      align-items: flex-start;
+      overflow: hidden;
+      position: relative;
+      width: 100%;
+    }
+    /* Use the classic padding-bottom aspect-ratio trick. 480/512 = 93.75% — that's the
+       radar aspect after stripping the 16px BOM top/bottom annotation strips. */
+    .stack {
+      padding-top: 35px;
+      position: relative;
+      width: 100%;
+      padding-bottom: 105%;
+      background: #111;
+      overflow: hidden;
+    }
+    /* Each image is sized so its visible portion (the radar coverage) exactly fills
+       .stack — top 16/512 (~3.333% of stack height) shifted up and out of view,
+       same on the bottom. Image is rendered square (width:100%, height 106.667% of
+       stack = 100% of width), so no geographic distortion. */
+    .stack img {
+      position: absolute;
+      top: -6%;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      image-rendering: -webkit-optimize-contrast;
+      pointer-events: none;
+    }
+    .frame { opacity: 0; -webkit-transition: opacity 400ms ease; transition: opacity 400ms ease; }
+    .frame.active { opacity: 1; }
+    /* Pinned to <main> (the visible map area), not .stack, which runs past
+       the bottom of the screen. */
+    .timestamp {
+      position: absolute;
+      left: 0;   /* set from JS, see setTimestamp() */
+      bottom: 12px;
+      padding: 3px 8px;
+      color: rgba(0,0,0,0.5);
+      font-weight: 600;
+      font-size: 23px;
+      line-height: 1.3;
+      pointer-events: none;
+      z-index: 10;
+    }
+    /* ───── night styling for the radar map ─────
+       .forecast and .precip above are permanently dark and never switch. Only
+       .stack and its children follow sunrise/sunset, via .dark on <html>. */
+    .dark .stack { background: #000; }
+    /* No filter on the map layers. The night versions are pre-rendered to
+       *-dark.png / locations-dark.svg and swapped in by src, so the compositor
+       never re-runs a filter pass over a full-screen layer while the radar
+       animation composites. */
+    .dark .timestamp { color: rgba(255,255,255,0.82); }
+    /* Radar animation progress under the timestamp: 0 at the first frame,
+       full (the widest label's width) at the last. Left/width set from JS. */
+    .timestamp-progress {
+      position: absolute;
+      left: 0;
+      bottom: 10px;
+      width: 0;
+      height: 3px;
+      border-radius: 1.5px;
+      background: #8c8c8c;
+      pointer-events: none;
+      z-index: 10;
+    }
+  </style>
+  <script>
+  /* Pick a theme before first paint so the page never flashes the wrong
+     background. This uses a plain 6am-6pm AEST guess; applyTheme() corrects it
+     with real sunrise/sunset as soon as the forecast lands. */
+  (function () {
+    var h = new Date(new Date().getTime() + 10 * 3600 * 1000).getUTCHours();
+    if (h < 6 || h >= 18) document.documentElement.className = 'dark';
+  })();
+  </script>
+</head>
+<body>
+  <section class="forecast">
+    <div class="forecast-grid" id="forecast-grid"></div>
+  </section>
+  <section class="precip">
+    <div class="wind-strip precip-row" id="wind-strip"></div>
+    <div class="precip-bars precip-row" id="precip-bars"></div>
+    <div class="precip-labels-bot precip-row" id="precip-labels-bot"></div>
+  </section>
+  <main>
+    <div class="stack" id="stack">
+      <img id="background" alt="background" src="background.png" />
+      <img id="topography" alt="topography" src="topography.png" />
+      <span id="cloud-anchor" style="display:none"></span>
+      <img id="locations" alt="locations" src="locations.svg" />
+    </div>
+    <div class="timestamp" id="timestamp"></div>
+    <div class="timestamp-progress" id="timestamp-progress"></div>
+  </main>
+
+  <script>
+  /* ES5 — Safari 9 / iOS 9.3 compatible.
+     No const/let, no arrows, no template literals, no async/await, no fetch,
+     no destructuring, no spread/rest, no optional chaining. */
+  (function () {
+    var CLOUD = { id: 'IDR713', offset: 4, maxFrames: 7 };
+    var RAIN  = { id: 'IDR71B', offset: 0, maxFrames: 7 };
+    var PROBE_DEPTH        = 16;
+    var MINUTE_TICK_MS     = 100;
+    var END_DWELL_MULT     = 3;
+    var REFRESH_MS         = 5 * 60 * 1000;
+    var FORECAST_URL       = 'https://api.weather.bom.gov.au/v1/locations/r3gxc5/forecasts/daily';
+    var HOURLY_URL         = 'https://api.weather.bom.gov.au/v1/locations/r3gxc5/forecasts/hourly';
+    var FORECAST_REFRESH_MS = 30 * 60 * 1000;
+    var PRECIP_HOURS        = 24;   // hours visible at once
+    var PRECIP_TOTAL_HOURS  = 72;   // hours loaded into the swipeable strip
+    var PRECIP_IDLE_RETURN_MS = 60 * 1000;   // untouched this long → back to now
+    var PRECIP_LABEL_STEP   = 3;
+    // Multiplies the computed wind arrow width (1 = unchanged).
+    var WIND_ARROW_SCALE    = 0.7;
+    // Adds this many % points to every hour's rain.chance — useful for previewing
+    // tall bars. Clamped to [0,100]. Set 0 for real data.
+    var PRECIP_SIM_BOOST    = 0;
+    // Hourly temperature line: orange stroke, round markers with a white centre.
+    var TEMP_COLOR          = '#fc7305';
+    var TEMP_MARKER_FILL    = '#fff';
+    // Min/max label colours by column (day/night) and by whether the label
+    // sits above the bar's top edge or below it, over the bar's filled area.
+    var TEMP_LABEL_DAY_ABOVE   = '#dc6100';
+    var TEMP_LABEL_DAY_BELOW   = '#b14e00';
+    var TEMP_LABEL_NIGHT_ABOVE = '#ffa157';
+    var TEMP_LABEL_NIGHT_BELOW = '#ffd8b8';
+
+    var stack         = document.getElementById('stack');
+    var timestampEl   = document.getElementById('timestamp');
+    var progressEl    = document.getElementById('timestamp-progress');
+    var locationsEl   = document.getElementById('locations');
+    var cloudAnchor   = document.getElementById('cloud-anchor');
+
+    var MONTHS    = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var DAY_NAMES = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    var ICON_MAP  = {
+      clear: 'clear.svg', sunny: 'sunny.svg', mostly_sunny: 'mostly-sunny.svg',
+      cloudy: 'cloudy.svg', shower: 'showers.svg', fog: 'fog.svg',
+      frost: 'frost.svg', rain: 'rain.svg', snow: 'snow.svg', storm: 'storms.svg',
+      windy: 'windy.svg', light_shower: 'light-showers.svg',
+      heavy_shower: 'heavy-showers.svg', hazy: 'hazy.svg'
+    };
+
+    function pad(n) { return n < 10 ? '0' + n : '' + n; }
+    // Sydney wall-clock time as a Date whose getUTC*() fields read local
+    // time. NSW daylight saving (UTC+11) runs from 2am on the first Sunday of
+    // October to 3am on the first Sunday of April; both switches fall at
+    // 16:00 UTC on the Saturday before.
+    function sydneyOffsetMs(date) {
+      var y = date.getUTCFullYear(), t = date.getTime();
+      function dstSwitch(month) {
+        var firstSun = 1 + (7 - new Date(Date.UTC(y, month, 1)).getUTCDay()) % 7;
+        return Date.UTC(y, month, firstSun) - 8 * 3600 * 1000;
+      }
+      var dst = t < dstSwitch(3) || t >= dstSwitch(9);
+      return (dst ? 11 : 10) * 3600 * 1000;
+    }
+    function aestOf(date) { return new Date(date.getTime() + sydneyOffsetMs(date)); }
+
+    // The label's width changes from frame to frame (proportional digits,
+    // "9:05" vs "12:55"), so a right-aligned label would jiggle. Instead the
+    // left edge is fixed where the widest label possible for that date would
+    // need to start to end TIMESTAMP_RIGHT px from the right edge.
+    var TIMESTAMP_RIGHT = 12;
+    var timestampKey = null;
+    var progressFullW = 0;
+    function widestText(el, list) {
+      var best = list[0], bestW = -1;
+      for (var i = 0; i < list.length; i++) {
+        el.textContent = list[i];
+        if (el.offsetWidth > bestW) { bestW = el.offsetWidth; best = list[i]; }
+      }
+      return best;
+    }
+    // progress: 0 at the first radar frame … 1 at the last.
+    function setTimestamp(label, progress) {
+      var parent = timestampEl.parentNode;
+      var datePart = label.replace(/ \S+ \S+$/, '');   // "13 Oct"
+      var key = datePart + '|' + parent.clientWidth;
+      if (key !== timestampKey) {
+        var probe = timestampEl.cloneNode(false);
+        probe.style.visibility = 'hidden';
+        parent.appendChild(probe);
+        var d = widestText(probe, ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+        var d5 = widestText(probe, ['0', '1', '2', '3', '4', '5']);
+        var hr = widestText(probe, ['10', '11', '12']);
+        var ap = widestText(probe, ['am', 'pm']);
+        probe.textContent = datePart + ' ' + hr + ':' + d5 + d + ' ' + ap;
+        var w = probe.offsetWidth;
+        var cs = window.getComputedStyle(probe);
+        var padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0;
+        parent.removeChild(probe);
+        var left = Math.max(0, parent.clientWidth - w - TIMESTAMP_RIGHT);
+        timestampEl.style.left = left + 'px';
+        // The line spans the text itself (inside the padding).
+        progressEl.style.left = (left + padL) + 'px';
+        progressFullW = w - padL - padR;
+        timestampKey = key;
+      }
+      timestampEl.textContent = label;
+      progressEl.style.width = Math.round(progress * progressFullW) + 'px';
+    }
+
+    function formatAEST(date) {
+      var aest  = aestOf(date);
+      var day   = aest.getUTCDate();
+      var month = MONTHS[aest.getUTCMonth()];
+      var hour  = aest.getUTCHours();
+      var min   = aest.getUTCMinutes();
+      var ampm  = hour >= 12 ? 'pm' : 'am';
+      hour = hour % 12;
+      if (hour === 0) hour = 12;
+      return day + ' ' + month + ' ' + hour + ':' + pad(min) + ' ' + ampm;
+    }
+
+    function frameUrl(date, cacheBust, radarId) {
+      var ts = date.getUTCFullYear() + pad(date.getUTCMonth() + 1) + pad(date.getUTCDate()) +
+               pad(date.getUTCHours()) + pad(date.getUTCMinutes());
+      var base = 'https://reg.bom.gov.au/radar/' + radarId + '.T.' + ts + '.png';
+      return cacheBust ? base + '?_=' + cacheBust : base;
+    }
+
+    function snapDown(date, offsetMin) {
+      var d = new Date(date.getTime());
+      d.setUTCSeconds(0, 0);
+      var m = d.getUTCMinutes();
+      d.setUTCMinutes(m - ((m - offsetMin + 5) % 5));
+      return d;
+    }
+
+    // Help old Safari free a decoded image bitmap promptly.
+    function freeImg(img) {
+      if (!img) return;
+      try { img.onload = null; img.onerror = null; img.src = ''; } catch (e) {}
+    }
+
+    function probeImage(url) {
+      return new Promise(function (resolve) {
+        var img = new Image();
+        img.onload  = function () { resolve({ ok: true,  img: img }); };
+        img.onerror = function () { freeImg(img); resolve({ ok: false, img: null }); };
+        img.src = url;
+      });
+    }
+
+    function findFramesFor(product) {
+      var latest = snapDown(new Date(), product.offset);
+      var bust   = Date.now();
+      var candidates = [];
+      var i;
+      for (i = 0; i < PROBE_DEPTH; i++) {
+        var d = new Date(latest.getTime() - i * 5 * 60 * 1000);
+        // Only cache-bust the 2 most recent candidates — those are the only ones
+        // where a stale 404 could mask a freshly published frame. Older frames are
+        // immutable per-URL, so re-using the same URL lets the HTTP cache return
+        // them for free instead of refetching+caching a new copy each cycle (which
+        // is what was exhausting RAM on iPad 1).
+        var b = i < 2 ? bust : 0;
+        candidates.push({ date: d, url: frameUrl(d, b, product.id) });
+      }
+      var promises = [];
+      for (i = 0; i < candidates.length; i++) promises.push(probeImage(candidates[i].url));
+      return Promise.all(promises).then(function (results) {
+        var found = [];
+        for (var j = 0; j < candidates.length; j++) {
+          if (results[j].ok) {
+            found.push({ date: candidates[j].date, img: results[j].img });
+          }
+        }
+        found.reverse();
+        // Keep the newest maxFrames. Free the rest immediately so old WebKit
+        // can reclaim their decoded bitmaps without waiting for a GC pass.
+        var drop = found.length - product.maxFrames;
+        for (var k = 0; k < drop; k++) freeImg(found[k].img);
+        return drop > 0 ? found.slice(drop) : found;
+      });
+    }
+
+    function buildTimeline(rainFrames, cloudFrames) {
+      if (rainFrames.length === 0 && cloudFrames.length === 0) return [];
+      var minTime =  Infinity;
+      var maxTime = -Infinity;
+      var i, t;
+      for (i = 0; i < rainFrames.length; i++) {
+        t = rainFrames[i].date.getTime();
+        if (t < minTime) minTime = t;
+        if (t > maxTime) maxTime = t;
+      }
+      for (i = 0; i < cloudFrames.length; i++) {
+        t = cloudFrames[i].date.getTime();
+        if (t < minTime) minTime = t;
+        if (t > maxTime) maxTime = t;
+      }
+      var slots = [];
+      var ri = -1, ci = -1;
+      for (t = minTime; t <= maxTime; t += 60000) {
+        while (ri + 1 < rainFrames.length  && rainFrames [ri + 1].date.getTime() <= t) ri++;
+        while (ci + 1 < cloudFrames.length && cloudFrames[ci + 1].date.getTime() <= t) ci++;
+        var time = new Date(t);
+        slots.push({
+          time: time,
+          rainImg:  ri >= 0 ? rainFrames [ri].img : null,
+          cloudImg: ci >= 0 ? cloudFrames[ci].img : null,
+          label: formatAEST(time)
+        });
+      }
+      return slots;
+    }
+
+    var rainEls = [], cloudEls = [], timeline = [], slotIdx = 0;
+    var animTimer = null;
+    var activeRain = null, activeCloud = null;
+    var lastNewestRain = 0, lastNewestCloud = 0;
+
+    function startAnimation() {
+      if (timeline.length === 0) return;
+      slotIdx = 0;
+      function tick() {
+        var delay = MINUTE_TICK_MS;
+        try {
+          var slot = timeline[slotIdx];
+          if (slot.rainImg !== activeRain) {
+            if (activeRain)   activeRain.classList.remove('active');
+            if (slot.rainImg) slot.rainImg.classList.add('active');
+            activeRain = slot.rainImg;
+          }
+          if (slot.cloudImg !== activeCloud) {
+            if (activeCloud)   activeCloud.classList.remove('active');
+            if (slot.cloudImg) slot.cloudImg.classList.add('active');
+            activeCloud = slot.cloudImg;
+          }
+          setTimestamp(slot.label, timeline.length > 1 ? slotIdx / (timeline.length - 1) : 1);
+          var isLast = slotIdx === timeline.length - 1;
+          delay = isLast ? MINUTE_TICK_MS * END_DWELL_MULT : MINUTE_TICK_MS;
+          slotIdx = (slotIdx + 1) % timeline.length;
+        } catch (e) {
+          // Don't let one bad frame kill the whole animation on iPad 1.
+        }
+        animTimer = setTimeout(tick, delay);
+      }
+      tick();
+    }
+
+    function removeAll(els) {
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (el.parentNode) el.parentNode.removeChild(el);
+        // Release decoded bitmap on old WebKit (radar frames are 512×512 PNGs).
+        freeImg(el);
+      }
+    }
+
+    function loadRadar() {
+      Promise.all([findFramesFor(RAIN), findFramesFor(CLOUD)]).then(function (results) {
+       try {
+        var rainFrames  = results[0];
+        var cloudFrames = results[1];
+        if (rainFrames.length === 0 && cloudFrames.length === 0) return;
+
+        var newestRain  = rainFrames.length  ? rainFrames [rainFrames .length - 1].date.getTime() : 0;
+        var newestCloud = cloudFrames.length ? cloudFrames[cloudFrames.length - 1].date.getTime() : 0;
+        if (newestRain === lastNewestRain && newestCloud === lastNewestCloud) return;
+        lastNewestRain  = newestRain;
+        lastNewestCloud = newestCloud;
+
+        if (animTimer) { clearTimeout(animTimer); animTimer = null; }
+
+        var newRainEls = [];
+        var i, f;
+        for (i = 0; i < rainFrames.length; i++) {
+          f = rainFrames[i];
+          f.img.className = 'frame';
+          f.img.alt = 'rainfall frame';
+          stack.insertBefore(f.img, cloudAnchor);
+          newRainEls.push(f.img);
+        }
+        var newCloudEls = [];
+        for (i = 0; i < cloudFrames.length; i++) {
+          f = cloudFrames[i];
+          f.img.className = 'frame';
+          f.img.alt = 'radar frame';
+          stack.insertBefore(f.img, locationsEl);
+          newCloudEls.push(f.img);
+        }
+
+        var newTimeline = buildTimeline(rainFrames, cloudFrames);
+
+        var slot0 = newTimeline[0];
+        if (slot0.rainImg)  slot0.rainImg.classList.add('active');
+        if (slot0.cloudImg) slot0.cloudImg.classList.add('active');
+        setTimestamp(slot0.label, 0);
+        removeAll(rainEls);
+        removeAll(cloudEls);
+
+        rainEls = newRainEls;
+        cloudEls = newCloudEls;
+        timeline = newTimeline;
+        activeRain = slot0.rainImg;
+        activeCloud = slot0.cloudImg;
+        startAnimation();
+       } catch (e) { /* swallow so the 5-min interval keeps firing */ }
+      }, function () { /* probe failure — also swallow */ });
+    }
+
+    /* ───── forecast (XHR + manual DOM) ───── */
+    function fetchJson(url, cb) {
+      var xhr = new XMLHttpRequest();
+      // Cache-bust: iOS Safari can keep serving a cached XHR response for
+      // hours, freezing the forecast strips on whatever was first loaded.
+      xhr.open('GET', url + (url.indexOf('?') < 0 ? '?' : '&') + '_=' + Date.now(), true);
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState === 4) {
+          if (xhr.status === 200) {
+            try { cb(null, JSON.parse(xhr.responseText)); }
+            catch (e) { cb(e); }
+          } else cb(new Error('HTTP ' + xhr.status));
+        }
+      };
+      xhr.send();
+    }
+
+    function renderCell(day, isToday) {
+      var cell = document.createElement('div');
+      cell.className = 'forecast-cell' + (isToday ? ' today' : '');
+
+      var dayEl = document.createElement('div');
+      dayEl.className = 'forecast-day';
+      dayEl.textContent = isToday ? 'Today' : DAY_NAMES[new Date(day.date).getDay()];
+      cell.appendChild(dayEl);
+
+      var iconFile = ICON_MAP[day.icon_descriptor];
+      if (iconFile) {
+        var img = document.createElement('img');
+        img.className = 'forecast-icon';
+        img.src = 'accuweather-icons/' + iconFile;
+        img.alt = day.icon_descriptor;
+        cell.appendChild(img);
+      } else if (day.icon_descriptor) {
+        var text = document.createElement('div');
+        text.className = 'forecast-text-icon';
+        text.textContent = day.icon_descriptor;
+        cell.appendChild(text);
+      }
+
+      var temps = document.createElement('div');
+      temps.className = 'forecast-temps';
+      if (day.temp_max !== null && day.temp_max !== undefined) {
+        var max = document.createElement('span');
+        max.className = 'max';
+        max.textContent = day.temp_max + '°';
+        temps.appendChild(max);
+      }
+      if (day.temp_min !== null && day.temp_min !== undefined) {
+        var min = document.createElement('span');
+        min.className = 'min';
+        min.textContent = day.temp_min + '°';
+        temps.appendChild(min);
+      }
+      cell.appendChild(temps);
+      return cell;
+    }
+
+    /* ───── wind direction/speed → arrow ───── */
+    var WIND_ANGLES = {
+      N: 180, NNE: 202.5, NE: 225, ENE: 247.5,
+      E: 270, ESE: 292.5, SE: 315, SSE: 337.5,
+      S: 0,   SSW: 22.5,  SW: 45,  WSW: 67.5,
+      W: 90,  WNW: 112.5, NW: 135, NNW: 157.5
+    };
+    // wind_arrow.svg points east at 0deg; offset by -90 so user's angle table works
+    var ARROW_BASE_OFFSET = -90;
+
+    function applyWindArrow(img, direction, speedKmh) {
+      var base = WIND_ANGLES.hasOwnProperty(direction) ? WIND_ANGLES[direction] : 0;
+      var angle = base + ARROW_BASE_OFFSET;
+      var width = Math.min(56, 18 + (speedKmh || 0) * 0.8) * WIND_ARROW_SCALE;
+      var transform = 'translate(-50%, -50%) rotate(' + angle + 'deg)';
+      img.style.width = width + 'px';
+      img.style.transform = transform;
+      img.style.webkitTransform = transform;
+    }
+
+    /* ───── sunrise/sunset → night-hour logic ───── */
+    var sunMap = {};
+    var lastHourlyData = null;
+
+    function aestDateKey(aestDate) {
+      return aestDate.getUTCFullYear() + '-' + pad(aestDate.getUTCMonth() + 1) + '-' + pad(aestDate.getUTCDate());
+    }
+
+    function buildSunMap(daysData) {
+      var map = {};
+      for (var i = 0; i < daysData.length; i++) {
+        var a = daysData[i].astronomical;
+        if (!a || !a.sunrise_time || !a.sunset_time) continue;
+        var rise = new Date(a.sunrise_time);
+        var set  = new Date(a.sunset_time);
+        var key  = aestDateKey(aestOf(rise));
+        map[key] = { riseMs: rise.getTime(), setMs: set.getTime() };
+      }
+      return map;
+    }
+
+    function isNightHour(date) {
+      var key = aestDateKey(aestOf(date));
+      var info = sunMap[key];
+      if (!info) return false;
+      var t = date.getTime();
+      return t < info.riseMs || t >= info.setMs;
+    }
+
+    function loadForecast() {
+      fetchJson(FORECAST_URL, function (err, json) {
+        try {
+          if (err || !json || !json.data) return;
+          sunMap = buildSunMap(json.data);
+          applyTheme();
+          var days = json.data.slice(0, 7);
+          var grid = document.getElementById('forecast-grid');
+          while (grid.firstChild) grid.removeChild(grid.firstChild);
+          for (var i = 0; i < days.length; i++) {
+            grid.appendChild(renderCell(days[i], i === 0));
+          }
+          // Re-render precip now that we have sunrise/sunset info
+          renderHourly(true);
+        } catch (e) { /* keep the 30-min interval alive */ }
+      });
+    }
+
+    function formatHour12(h) {
+      var ampm = h >= 12 ? 'pm' : 'am';
+      h = h % 12;
+      if (h === 0) h = 12;
+      return h + ' ' + ampm;
+    }
+
+    // Temperature polyline across the whole strip, scaled so the min of the
+    // visible window [winStart, winStart + PRECIP_HOURS) sits at the bottom and
+    // its max at the top. Hours outside the window that go beyond that range
+    // are pinned to the top or bottom edge.
+    function drawTempLine(barsEl, entries, avail, winStart) {
+      var SVG_NS = 'http://www.w3.org/2000/svg';
+      var PAD = 6, MARKER_R = 4, STROKE_W = 2.2;
+      var n = entries.length;
+      var winEnd = Math.min(n, winStart + PRECIP_HOURS);
+      var tMin = null, tMax = null, i, t;
+      for (i = winStart; i < winEnd; i++) {
+        t = entries[i].temp;
+        if (t === null) continue;
+        if (tMin === null || t < tMin) tMin = t;
+        if (tMax === null || t > tMax) tMax = t;
+      }
+      if (tMin === null) return;
+
+      var W = barsEl.clientWidth;
+      var cellW = (W - 4) / n;
+      var svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'temp-line');
+      svg.setAttribute('width', W);
+      svg.setAttribute('height', avail);
+
+      var pts = [];
+      for (i = 0; i < n; i++) {
+        t = entries[i].temp;
+        if (t === null) { pts.push(null); continue; }
+        var y = tMax === tMin ? (t > tMax ? PAD : t < tMin ? avail - PAD : avail / 2)
+              : PAD + (1 - (t - tMin) / (tMax - tMin)) * (avail - 2 * PAD);
+        if (y < PAD) y = PAD;
+        if (y > avail - PAD) y = avail - PAD;
+        pts.push({ x: 2 + (i + 0.5) * cellW, y: y });
+      }
+
+      for (i = 0; i + 1 < n; i++) {
+        if (!pts[i] || !pts[i + 1]) continue;
+        var seg = document.createElementNS(SVG_NS, 'line');
+        seg.setAttribute('x1', pts[i].x);
+        seg.setAttribute('y1', pts[i].y);
+        seg.setAttribute('x2', pts[i + 1].x);
+        seg.setAttribute('y2', pts[i + 1].y);
+        seg.setAttribute('stroke', TEMP_COLOR);
+        seg.setAttribute('stroke-width', STROKE_W);
+        svg.appendChild(seg);
+      }
+      for (i = 0; i < n; i++) {
+        if (!pts[i]) continue;
+        var mark = document.createElementNS(SVG_NS, 'circle');
+        mark.setAttribute('cx', pts[i].x);
+        mark.setAttribute('cy', pts[i].y);
+        mark.setAttribute('r', MARKER_R);
+        mark.setAttribute('fill', TEMP_MARKER_FILL);
+        mark.setAttribute('stroke', TEMP_COLOR);
+        mark.setAttribute('stroke-width', STROKE_W);
+        svg.appendChild(mark);
+      }
+      barsEl.appendChild(svg);
+
+      // Max label goes below the max marker, min label above the min marker.
+      // First occurrence wins on ties; skip both when the period is flat.
+      if (tMax === tMin) return;
+      var iMax = -1, iMin = -1;
+      for (i = winStart; i < winEnd; i++) {
+        if (entries[i].temp === null) continue;
+        if (iMax < 0 && entries[i].temp === tMax) iMax = i;
+        if (iMin < 0 && entries[i].temp === tMin) iMin = i;
+      }
+      var reach = MARKER_R + STROKE_W / 2;
+      var barTops = [];
+      for (i = 0; i < n; i++) barTops.push(avail - entries[i].barPx);
+      var geo = { pts: pts, barTops: barTops, cellW: cellW, avail: avail, reach: reach };
+      drawTempLabel(svg, geo, iMax, tMax, entries[iMax].night, true);
+      drawTempLabel(svg, geo, iMin, tMin, entries[iMin].night, false);
+    }
+
+    // Topmost and bottommost y the temperature line (strokes and markers)
+    // reaches anywhere within the horizontal span [x0, x1].
+    function tempLineYRange(pts, x0, x1, reach) {
+      var top = Infinity, bottom = -Infinity, i, a, b;
+      function take(y) {
+        if (y - reach < top) top = y - reach;
+        if (y + reach > bottom) bottom = y + reach;
+      }
+      for (i = 0; i < pts.length; i++) {
+        a = pts[i];
+        if (a && a.x + reach >= x0 && a.x - reach <= x1) take(a.y);
+        b = pts[i + 1];
+        if (!a || !b) continue;
+        var lo = Math.max(a.x, x0), hi = Math.min(b.x, x1);
+        if (lo > hi) continue;
+        take(a.y + (b.y - a.y) * (lo - a.x) / (b.x - a.x));
+        take(a.y + (b.y - a.y) * (hi - a.x) / (b.x - a.x));
+      }
+      return { top: top, bottom: bottom };
+    }
+
+    // Places the label directly over/under its marker, within that hour's
+    // column. It may sit over a bar's filled area, but must not cross the
+    // temperature line or a bar's top edge (the 3px border). Preferred side of
+    // the line first, then the other side; if neither fits, it's left out.
+    function drawTempLabel(svg, geo, idx, temp, night, below) {
+      var SVG_NS = 'http://www.w3.org/2000/svg';
+      var FONT = 20, GAP = 4, EDGE = 1, BAR_EDGE = 3;
+      var DIGIT_H = Math.round(FONT * 0.72);   // digit cap height above baseline
+      var label = document.createElementNS(SVG_NS, 'text');
+      label.setAttribute('font-size', FONT);
+      label.setAttribute('font-weight', '600');
+      label.setAttribute('text-anchor', 'middle');
+      label.textContent = Math.round(temp) + '°';
+      svg.appendChild(label);
+
+      var w;
+      try { w = label.getComputedTextLength(); } catch (e) { w = 0; }
+      if (!w) w = label.textContent.length * FONT * 0.6;
+      var cx = geo.pts[idx].x, x0 = cx - w / 2, x1 = cx + w / 2;
+
+      // Vertical bands the label box must stay GAP away from: the line's
+      // extent under the label, and the top edge of any bar under it.
+      var line = tempLineYRange(geo.pts, x0, x1, geo.reach);
+      var bands = [];
+      for (var i = 0; i < geo.barTops.length; i++) {
+        var bx0 = 2 + i * geo.cellW + 1, bx1 = 2 + (i + 1) * geo.cellW - 1;
+        if (bx1 >= x0 && bx0 <= x1)
+          bands.push({ top: geo.barTops[i], bottom: geo.barTops[i] + BAR_EDGE });
+      }
+      function hit(top) {
+        for (var b = 0; b < bands.length; b++)
+          if (top < bands[b].bottom + GAP && top + DIGIT_H > bands[b].top - GAP)
+            return bands[b];
+        return null;
+      }
+      // Start next to the line and move away from it past any bar edge in the
+      // way, until the label fits or runs out of strip.
+      function fit(sideBelow) {
+        var top = sideBelow ? line.bottom + GAP : line.top - GAP - DIGIT_H;
+        for (;;) {
+          if (top < EDGE || top + DIGIT_H > geo.avail - EDGE) return null;
+          var b = hit(top);
+          if (!b) return top;
+          top = sideBelow ? b.bottom + GAP : b.top - GAP - DIGIT_H;
+        }
+      }
+
+      var top = fit(below);
+      if (top === null) top = fit(!below);
+      if (top === null) { svg.removeChild(label); return; }
+      var onBar = top >= geo.barTops[idx];
+      label.setAttribute('fill', night
+        ? (onBar ? TEMP_LABEL_NIGHT_BELOW : TEMP_LABEL_NIGHT_ABOVE)
+        : (onBar ? TEMP_LABEL_DAY_BELOW   : TEMP_LABEL_DAY_ABOVE));
+      label.setAttribute('x', cx);
+      label.setAttribute('y', top + DIGIT_H);
+    }
+
+    // Bumped on every render so a stale deferred layout pass (from a render
+    // that was superseded before its setTimeout fired) doesn't draw a second
+    // temperature line on top of the current one.
+    var precipRenderGen = 0;
+
+    function renderPrecip(hours) {
+      var gen = ++precipRenderGen;
+      var barsEl = document.getElementById('precip-bars');
+      var botEl  = document.getElementById('precip-labels-bot');
+      var windEl = document.getElementById('wind-strip');
+      while (windEl.firstChild) windEl.removeChild(windEl.firstChild);
+      while (barsEl.firstChild) barsEl.removeChild(barsEl.firstChild);
+      while (botEl.firstChild)  botEl.removeChild(botEl.firstChild);
+      precipEntries = null;
+      precipHours = hours.length;
+      // Each row holds every hour at 1/PRECIP_HOURS of the visible width
+      // (less the rows' 2px side padding), so they all scroll in step.
+      var rowW = 'calc((100% - 4px) * ' + (hours.length / PRECIP_HOURS) + ' + 4px)';
+      windEl.style.width = barsEl.style.width = botEl.style.width = rowW;
+      setStripX(-scrollHours * hourStepPx());
+
+      var entries = [];
+      var nightFlags = [];
+      for (var i = 0; i < hours.length; i++) {
+        var h = hours[i];
+        var chance = (h.rain && typeof h.rain.chance === 'number') ? h.rain.chance : 0;
+        if (PRECIP_SIM_BOOST) {
+          chance += PRECIP_SIM_BOOST;
+          if (chance < 0)   chance = 0;
+          if (chance > 100) chance = 100;
+        }
+        var hourDate = new Date(h.time);
+        var aestH  = aestOf(hourDate).getUTCHours();
+        var labeled = (i % PRECIP_LABEL_STEP) === 0;
+        var night  = isNightHour(hourDate);
+
+        var wrap = document.createElement('div');
+        wrap.className = 'precip-bar-wrap' + (night ? ' night' : '');
+        var bar = document.createElement('div');
+        bar.className = 'precip-bar';
+        wrap.appendChild(bar);
+
+        var w = h.wind || {};
+        var arrow = document.createElement('img');
+        arrow.className = 'wind-arrow';
+        arrow.src = 'wind_arrow.svg';
+        arrow.alt = '';
+        applyWindArrow(arrow, w.direction || '', w.speed_kilometre || 0);
+        var windCell = document.createElement('div');
+        windCell.className = 'wind-cell';
+        windCell.appendChild(arrow);
+        windEl.appendChild(windCell);
+
+        barsEl.appendChild(wrap);
+
+        var botCell = document.createElement('div');
+        botCell.className = 'precip-cell';
+        if (labeled) botCell.textContent = formatHour12(aestH);
+        botEl.appendChild(botCell);
+
+        entries.push({ wrap: wrap, bar: bar, chance: chance,
+                       temp: (typeof h.temp === 'number') ? h.temp : null,
+                       night: night });
+        nightFlags.push(night);
+      }
+
+      // Add contiguous dark-band overlays for night runs (one div per run so the
+      // band is continuous — the per-wrap padding would otherwise leave gaps).
+      var total = entries.length;
+      if (total > 0) {
+        var runStart = -1;
+        for (var k = 0; k <= total; k++) {
+          var inNight = k < total && nightFlags[k];
+          if (inNight && runStart < 0) runStart = k;
+          else if (!inNight && runStart >= 0) {
+            var ov = document.createElement('div');
+            ov.className = 'night-overlay';
+            ov.style.left  = (runStart / total * 100) + '%';
+            ov.style.width = ((k - runStart) / total * 100) + '%';
+            barsEl.appendChild(ov);
+            runStart = -1;
+          }
+        }
+      }
+
+      // iOS 9 Safari resolves percentage heights of flex items' children to 0.
+      // Measure the bars container after layout and assign pixel heights.
+      setTimeout(function () {
+        if (gen !== precipRenderGen) return;
+        var avail = barsEl.clientHeight;
+        if (!avail) {
+          var parent = barsEl.parentNode;
+          if (parent) avail = parent.clientHeight - 28 - windEl.offsetHeight;
+        }
+        if (!avail || avail <= 0) return;
+        for (var j = 0; j < entries.length; j++) {
+          entries[j].wrap.style.height = avail + 'px';
+          var px = Math.round(entries[j].chance / 100 * avail);
+          if (px < 2) px = 2;
+          entries[j].bar.style.height = px + 'px';
+          entries[j].barPx = px;
+        }
+        precipEntries = entries;
+        precipAvail = avail;
+        drawTempLine(barsEl, entries, avail, scrollHours);
+      }, 0);
+    }
+
+    // Redraws only the temperature line for the current window (bars stay).
+    function redrawTempLine() {
+      if (!precipEntries) return;
+      var barsEl = document.getElementById('precip-bars');
+      for (var i = barsEl.childNodes.length - 1; i >= 0; i--) {
+        var c = barsEl.childNodes[i];
+        if (c.getAttribute && c.getAttribute('class') === 'temp-line') barsEl.removeChild(c);
+      }
+      drawTempLine(barsEl, precipEntries, precipAvail, scrollHours);
+    }
+
+    /* ───── swipeable strip ─────
+       Behaves like the iOS Clock alarm picker: follows the finger, keeps
+       gliding after a quick swipe and slows down, settles on a whole hour.
+       Positions are in px; 0 = first hour at the left edge, negative = later. */
+    var GLIDE_PROJECT_MS = 500;   // how far a swipe carries: speed × this
+    var GLIDE_TAU_MS     = 325;   // slow-down time constant of the settle
+    var EDGE_RESIST      = 0.33;  // finger-to-strip ratio past either end
+    var scrollHours = 0;          // whole hours scrolled while at rest
+    var precipHours = 0;          // hours loaded into the strip
+    var precipEntries = null, precipAvail = 0;
+    var stripX = 0;
+    var dragging = false, animFrame = 0, idleTimer = 0, renderPending = false;
+    var dragStartFinger = 0, dragStartX = 0, samples = [];
+
+    function hourStepPx() {
+      var sec = document.getElementById('precip-bars').parentNode;
+      return (sec.clientWidth - 4) / PRECIP_HOURS;
+    }
+    function maxScrollHours() { return Math.max(0, precipHours - PRECIP_HOURS); }
+
+    function setStripX(x) {
+      stripX = x;
+      var t = 'translate3d(' + x + 'px,0,0)';
+      var ids = ['wind-strip', 'precip-bars', 'precip-labels-bot'];
+      for (var i = 0; i < ids.length; i++) {
+        var st = document.getElementById(ids[i]).style;
+        st.webkitTransform = t;
+        st.transform = t;
+      }
+    }
+
+    function stopAnim() {
+      if (animFrame) cancelAnimationFrame(animFrame);
+      animFrame = 0;
+    }
+
+    // Strip has come to rest on a whole hour.
+    function settle() {
+      var step = hourStepPx();
+      scrollHours = step > 0 ? Math.round(-stripX / step) : 0;
+      if (scrollHours < 0) scrollHours = 0;
+      if (scrollHours > maxScrollHours()) scrollHours = maxScrollHours();
+      setStripX(-scrollHours * step);
+      if (renderPending) { renderPending = false; renderHourly(true); }
+      else redrawTempLine();
+      clearTimeout(idleTimer);
+      if (scrollHours > 0) idleTimer = setTimeout(returnToNow, PRECIP_IDLE_RETURN_MS);
+    }
+
+    // Exponential approach to target: fast at first, slowing to a stop.
+    function glideTo(target) {
+      stopAnim();
+      var x0 = stripX, t0 = Date.now();
+      function frame() {
+        var x = target - (target - x0) * Math.exp(-(Date.now() - t0) / GLIDE_TAU_MS);
+        if (Math.abs(target - x) < 0.5) { animFrame = 0; setStripX(target); settle(); return; }
+        setStripX(x);
+        animFrame = requestAnimationFrame(frame);
+      }
+      animFrame = requestAnimationFrame(frame);
+    }
+
+    // Eases back to the current hour: speeds up, then slows down.
+    function returnToNow() {
+      if (dragging || stripX === 0) return;
+      stopAnim();
+      var x0 = stripX, t0 = Date.now();
+      var dur = Math.min(1200, Math.max(500, 400 + scrollHours * 15));
+      function frame() {
+        var p = Math.min(1, (Date.now() - t0) / dur);
+        var e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        setStripX(x0 * (1 - e));
+        if (p >= 1) { animFrame = 0; settle(); return; }
+        animFrame = requestAnimationFrame(frame);
+      }
+      animFrame = requestAnimationFrame(frame);
+    }
+
+    function dragStart(fingerX) {
+      stopAnim();
+      clearTimeout(idleTimer);
+      dragging = true;
+      dragStartFinger = fingerX;
+      dragStartX = stripX;
+      samples = [{ t: Date.now(), x: stripX }];
+    }
+
+    function dragMove(fingerX) {
+      if (!dragging) return;
+      var minX = -maxScrollHours() * hourStepPx();
+      var x = dragStartX + fingerX - dragStartFinger;
+      if (x > 0) x = x * EDGE_RESIST;
+      else if (x < minX) x = minX + (x - minX) * EDGE_RESIST;
+      setStripX(x);
+      var now = Date.now();
+      samples.push({ t: now, x: x });
+      while (samples.length > 2 && now - samples[0].t > 100) samples.shift();
+    }
+
+    function dragEnd() {
+      if (!dragging) return;
+      dragging = false;
+      var step = hourStepPx();
+      var minX = -maxScrollHours() * step;
+      var v = 0, first = samples[0], last = samples[samples.length - 1];
+      // A finger that stopped before lifting carries no speed.
+      if (Date.now() - last.t < 100 && last.t > first.t) v = (last.x - first.x) / (last.t - first.t);
+      var target = stripX + v * GLIDE_PROJECT_MS;
+      target = step > 0 ? Math.round(target / step) * step : 0;
+      if (target > 0) target = 0;
+      if (target < minX) target = minX;
+      glideTo(target);
+    }
+
+    (function () {
+      var sec = document.getElementById('precip-bars').parentNode;
+      sec.addEventListener('touchstart', function (e) {
+        if (e.touches.length === 1) dragStart(e.touches[0].clientX);
+      }, false);
+      sec.addEventListener('touchmove', function (e) {
+        e.preventDefault();
+        if (e.touches.length) dragMove(e.touches[0].clientX);
+      }, false);
+      sec.addEventListener('touchend', dragEnd, false);
+      sec.addEventListener('touchcancel', dragEnd, false);
+      // Mouse, for testing on a desktop browser.
+      sec.addEventListener('mousedown', function (e) { e.preventDefault(); dragStart(e.clientX); }, false);
+      window.addEventListener('mousemove', function (e) { dragMove(e.clientX); }, false);
+      window.addEventListener('mouseup', dragEnd, false);
+      window.addEventListener('resize', function () {
+        if (dragging || animFrame) { renderPending = true; return; }
+        renderHourly(true);
+      }, false);
+    })();
+
+    function loadHourly() {
+      fetchJson(HOURLY_URL, function (err, json) {
+        try {
+          if (err || !json || !json.data) return;
+          lastHourlyData = json.data;
+          renderHourly(true);
+        } catch (e) { /* keep the 30-min interval alive */ }
+      });
+    }
+
+    // Loads PRECIP_TOTAL_HOURS starting at the current hour, so the strip
+    // keeps advancing even if a refresh fails. Unless forced, only re-renders
+    // when the first hour has changed. If the strip is scrolled ahead, the
+    // same hours stay in view; while it's being touched or moving, the
+    // re-render waits until it settles.
+    var hourlyFirstTime = null;
+    function renderHourly(force) {
+      if (!lastHourlyData) return;
+      var now = Date.now(), start = 0;
+      while (start < lastHourlyData.length - 1 &&
+             new Date(lastHourlyData[start].time).getTime() + 3600 * 1000 <= now) start++;
+      var hours = lastHourlyData.slice(start, start + PRECIP_TOTAL_HOURS);
+      if (!force && hours[0].time === hourlyFirstTime) return;
+      if (dragging || animFrame) { renderPending = true; return; }
+      if (hourlyFirstTime !== null) {
+        var shift = Math.round((new Date(hours[0].time).getTime() -
+                                new Date(hourlyFirstTime).getTime()) / 3600000);
+        scrollHours -= shift;
+      }
+      scrollHours = Math.max(0, Math.min(scrollHours, hours.length - PRECIP_HOURS));
+      hourlyFirstTime = hours[0].time;
+      renderPrecip(hours);
+    }
+
+    /* ───── day / night theme ───── */
+    var THEME_TICK_MS = 60 * 1000;
+
+    function isNightNow() {
+      var now = new Date();
+      // sunMap is keyed by AEST date and only populated once the daily forecast
+      // arrives; until then fall back to the same 6am-6pm guess used in <head>.
+      if (sunMap[aestDateKey(aestOf(now))]) return isNightHour(now);
+      var h = aestOf(now).getUTCHours();
+      return h < 6 || h >= 18;
+    }
+
+    // Night versions are byte-for-byte the old CSS filters baked in:
+    //   background/topography : brightness(0.45) saturate(0.5) contrast(2)
+    //   locations             : invert(1) brightness(0.88)
+    var MAP_LAYERS = [
+      { id: 'background', day: 'background.png', night: 'background-dark.png' },
+      { id: 'topography', day: 'topography.png', night: 'topography-dark.png' },
+      { id: 'locations',  day: 'locations.svg',  night: 'locations-dark.svg'  }
+    ];
+
+    function applyMapLayers(dark) {
+      for (var i = 0; i < MAP_LAYERS.length; i++) {
+        var L  = MAP_LAYERS[i];
+        var el = document.getElementById(L.id);
+        if (!el) continue;
+        var want = dark ? L.night : L.day;
+        // Compare the attribute, not .src, which resolves to an absolute URL.
+        if (el.getAttribute('src') !== want) el.setAttribute('src', want);
+      }
+    }
+
+    var themeIsDark = null;
+    function applyTheme() {
+      var dark = isNightNow();
+      if (dark === themeIsDark) return;   // only touch the DOM on a transition
+      themeIsDark = dark;
+      // Only the radar map switches. The forecast strip at the top of the page
+      // is permanently dark, so theme-color stays black and is left to the
+      // server-injected tag rather than being rewritten here.
+      document.documentElement.className = dark ? 'dark' : '';
+      applyMapLayers(dark);
+    }
+
+    // Belt-and-braces: a thrown error in setInterval's callback can stop the
+    // interval on some old WebKit builds. Wrap each tick to keep them alive.
+    function safe(fn) { return function () { try { fn(); } catch (e) {} }; }
+
+    safe(applyTheme)();
+    setInterval(safe(applyTheme), THEME_TICK_MS);
+    safe(loadRadar)();
+    setInterval(safe(loadRadar), REFRESH_MS);
+    safe(loadForecast)();
+    setInterval(safe(loadForecast), FORECAST_REFRESH_MS);
+    safe(loadHourly)();
+    setInterval(safe(loadHourly), FORECAST_REFRESH_MS);
+    setInterval(safe(function () { renderHourly(false); }), THEME_TICK_MS);
+
+    // iOS suspends timers while the iPad sleeps or Safari is in the
+    // background; refresh straight away when the page becomes visible again.
+    function onWake() {
+      if (document.hidden) return;
+      safe(applyTheme)();
+      safe(loadForecast)();
+      safe(loadHourly)();
+    }
+    document.addEventListener('visibilitychange', onWake, false);
+    window.addEventListener('pageshow', function (e) { if (e.persisted) onWake(); }, false);
+  })();
+  </script>
+</body>
+</html>
