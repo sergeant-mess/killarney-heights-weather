@@ -30,6 +30,7 @@
     /* ───── forecast (2 rows × 4 days) ───── */
     .forecast {
       position: relative;
+      overflow: hidden;
       -webkit-flex: 0 0 15vh;
       flex: 0 0 15vh;
       display: -webkit-flex;
@@ -37,13 +38,44 @@
       width: 100%;
       background: #10171e;
     }
+    /* 16 days wide, 7 visible; slides like the hourly strip. */
     .forecast-grid {
       display: -webkit-flex;
       display: flex;
       -webkit-flex-direction: row;
       flex-direction: row;
+      -webkit-flex: 0 0 auto;
+      flex: 0 0 auto;
       width: 100%;
       height: 100%;
+      will-change: transform;
+      -webkit-transform: translate3d(0, 0, 0);
+      transform: translate3d(0, 0, 0);
+    }
+    /* Week marker on later days: Sun¹ = Sunday next week. */
+    .forecast-day sup { font-size: 0.55em; line-height: 0; vertical-align: super; }
+    /* "Back to today" chevron, same behaviour as the hourly one but larger. */
+    .forecast-back {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 120px;
+      z-index: 5;
+      display: none;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .forecast-back.show { display: -webkit-flex; display: flex; }
+    .forecast-back img {
+      width: 80px;
+      height: 80px;
+      opacity: 0;
+      -webkit-animation: back-pulse 2s ease-in-out infinite;
+      animation: back-pulse 2s ease-in-out infinite;
     }
     .forecast-cell {
       -webkit-flex: 1 1 0;
@@ -350,6 +382,9 @@
 <body>
   <section class="forecast">
     <div class="forecast-grid" id="forecast-grid"></div>
+    <div class="forecast-back" id="forecast-back">
+      <img src="shevron-light.svg" alt="Back to today" />
+    </div>
     
   </section>
   <section class="precip">
@@ -387,7 +422,7 @@
     // returns both the 7-day forecast and the hourly strip for Killarney Heights.
     var FORECAST_URL       = 'https://api.open-meteo.com/v1/forecast' +
       '?latitude=-33.774&longitude=151.220&timezone=Australia%2FSydney' +
-      '&timeformat=unixtime&forecast_days=7' +
+      '&timeformat=unixtime&forecast_days=16' +
       '&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset' +
       '&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,' +
       'wind_speed_10m,wind_direction_10m';
@@ -705,13 +740,20 @@
       xhr.send();
     }
 
-    function renderCell(day, isToday) {
+    // index 0 is today; days 7-13 get a superscript 1, days 14+ a 2.
+    function renderCell(day, index) {
       var cell = document.createElement('div');
-      cell.className = 'forecast-cell' + (isToday ? ' today' : '');
+      cell.className = 'forecast-cell' + (index === 0 ? ' today' : '');
 
       var dayEl = document.createElement('div');
       dayEl.className = 'forecast-day';
-      dayEl.textContent = isToday ? 'Today' : DAY_NAMES[aestOf(new Date(day.date)).getUTCDay()];
+      dayEl.textContent = index === 0 ? 'Today' : DAY_NAMES[aestOf(new Date(day.date)).getUTCDay()];
+      var week = Math.floor(index / 7);
+      if (week > 0) {
+        var sup = document.createElement('sup');
+        sup.textContent = week;
+        dayEl.appendChild(sup);
+      }
       cell.appendChild(dayEl);
 
       var iconFile = ICON_MAP[day.icon_descriptor];
@@ -867,12 +909,16 @@
           applyTheme();
           var hoursData = toHours(json.hourly);
           if (hoursData.length) lastHourlyData = hoursData;
-          var days = daysData.slice(0, 7);
+          var days = daysData.slice(0, 16);
+          // The last day often arrives empty; don't show days with no data.
+          while (days.length > 1 && days[days.length - 1].temp_max === null &&
+                 !days[days.length - 1].icon_descriptor) days.pop();
           var grid = document.getElementById('forecast-grid');
           while (grid.firstChild) grid.removeChild(grid.firstChild);
           for (var i = 0; i < days.length; i++) {
-            grid.appendChild(renderCell(days[i], i === 0));
+            grid.appendChild(renderCell(days[i], i));
           }
+          dayStripLoaded(days);
           // Re-render precip now that we have sunrise/sunset info
           renderHourly(true);
         } catch (e) { /* keep the 30-min interval alive */ }
@@ -1330,6 +1376,151 @@
       window.addEventListener('resize', function () {
         if (dragging || animFrame) { renderPending = true; return; }
         renderHourly(true);
+      }, false);
+    })();
+
+    /* ───── swipeable 16-day row ─────
+       Same feel as the hourly strip, moving a whole day at a time. */
+    var DAYS_VISIBLE = 7;
+    var scrollDays = 0, dayCount = 0, dayX = 0, dayFirstDate = null;
+    var dayDragging = false, dayAnim = 0, dayIdle = 0;
+    var dayStartFinger = 0, dayStartX = 0, daySamples = [];
+
+    function dayStepPx() {
+      return document.getElementById('forecast-grid').parentNode.clientWidth / DAYS_VISIBLE;
+    }
+    function maxScrollDays() { return Math.max(0, dayCount - DAYS_VISIBLE); }
+
+    function setDayX(x) {
+      dayX = x;
+      var t = 'translate3d(' + x + 'px,0,0)';
+      var st = document.getElementById('forecast-grid').style;
+      st.webkitTransform = t;
+      st.transform = t;
+      var back = document.getElementById('forecast-back');
+      var cls = 'forecast-back' + (x < -dayStepPx() / 2 ? ' show' : '');
+      if (back.className !== cls) back.className = cls;
+    }
+
+    function dayStop() {
+      if (dayAnim) cancelAnimationFrame(dayAnim);
+      dayAnim = 0;
+    }
+
+    function daySettle() {
+      var step = dayStepPx();
+      scrollDays = step > 0 ? Math.round(-dayX / step) : 0;
+      if (scrollDays < 0) scrollDays = 0;
+      if (scrollDays > maxScrollDays()) scrollDays = maxScrollDays();
+      setDayX(-scrollDays * step);
+      clearTimeout(dayIdle);
+      if (scrollDays > 0) dayIdle = setTimeout(dayReturn, PRECIP_IDLE_RETURN_MS);
+    }
+
+    function dayGlideTo(target) {
+      dayStop();
+      var x0 = dayX, t0 = Date.now();
+      function frame() {
+        var x = target - (target - x0) * Math.exp(-(Date.now() - t0) / GLIDE_TAU_MS);
+        if (Math.abs(target - x) < 0.5) { dayAnim = 0; setDayX(target); daySettle(); return; }
+        setDayX(x);
+        dayAnim = requestAnimationFrame(frame);
+      }
+      dayAnim = requestAnimationFrame(frame);
+    }
+
+    // Eases back to today: speeds up, then slows down.
+    function dayReturn() {
+      if (dayDragging || dayX === 0) return;
+      dayStop();
+      clearTimeout(dayIdle);
+      var x0 = dayX, t0 = Date.now();
+      var dur = Math.min(1200, Math.max(500, 400 + scrollDays * 60));
+      function frame() {
+        var p = Math.min(1, (Date.now() - t0) / dur);
+        var e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        setDayX(x0 * (1 - e));
+        if (p >= 1) { dayAnim = 0; daySettle(); return; }
+        dayAnim = requestAnimationFrame(frame);
+      }
+      dayAnim = requestAnimationFrame(frame);
+    }
+
+    function dayDragStart(fingerX) {
+      dayStop();
+      clearTimeout(dayIdle);
+      dayDragging = true;
+      dayStartFinger = fingerX;
+      dayStartX = dayX;
+      daySamples = [{ t: Date.now(), x: dayX }];
+    }
+
+    function dayDragMove(fingerX) {
+      if (!dayDragging) return;
+      var minX = -maxScrollDays() * dayStepPx();
+      var x = dayStartX + fingerX - dayStartFinger;
+      if (x > 0) x = x * EDGE_RESIST;
+      else if (x < minX) x = minX + (x - minX) * EDGE_RESIST;
+      setDayX(x);
+      var now = Date.now();
+      daySamples.push({ t: now, x: x });
+      while (daySamples.length > 2 && now - daySamples[0].t > 100) daySamples.shift();
+    }
+
+    function dayDragEnd() {
+      if (!dayDragging) return;
+      dayDragging = false;
+      var step = dayStepPx();
+      var minX = -maxScrollDays() * step;
+      var v = 0, first = daySamples[0], last = daySamples[daySamples.length - 1];
+      if (Date.now() - last.t < 100 && last.t > first.t) v = (last.x - first.x) / (last.t - first.t);
+      var target = dayX + v * GLIDE_PROJECT_MS;
+      target = step > 0 ? Math.round(target / step) * step : 0;
+      if (target > 0) target = 0;
+      if (target < minX) target = minX;
+      dayGlideTo(target);
+    }
+
+    // Called after the day cells are (re)built. If the first day has moved on
+    // (after midnight), the same days stay in view.
+    function dayStripLoaded(days) {
+      if (dayFirstDate !== null && days[0].date !== dayFirstDate) {
+        scrollDays -= Math.round((new Date(days[0].date).getTime() -
+                                  new Date(dayFirstDate).getTime()) / 86400000);
+      }
+      dayFirstDate = days[0].date;
+      dayCount = days.length;
+      document.getElementById('forecast-grid').style.width =
+        (dayCount / DAYS_VISIBLE * 100) + '%';
+      scrollDays = Math.max(0, Math.min(scrollDays, maxScrollDays()));
+      if (!dayDragging && !dayAnim) setDayX(-scrollDays * dayStepPx());
+    }
+
+    (function () {
+      var back = document.getElementById('forecast-back');
+      function backTap(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        dayReturn();
+      }
+      back.addEventListener('touchstart', backTap, false);
+      back.addEventListener('mousedown', backTap, false);
+
+      var sec = document.getElementById('forecast-grid').parentNode;
+      sec.addEventListener('touchstart', function (e) {
+        if (e.touches.length === 1) dayDragStart(e.touches[0].clientX);
+      }, false);
+      sec.addEventListener('touchmove', function (e) {
+        e.preventDefault();
+        if (e.touches.length) dayDragMove(e.touches[0].clientX);
+      }, false);
+      sec.addEventListener('touchend', dayDragEnd, false);
+      sec.addEventListener('touchcancel', dayDragEnd, false);
+      sec.addEventListener('mousedown', function (e) { e.preventDefault(); dayDragStart(e.clientX); }, false);
+      window.addEventListener('mousemove', function (e) { dayDragMove(e.clientX); }, false);
+      window.addEventListener('mouseup', dayDragEnd, false);
+      window.addEventListener('resize', function () {
+        if (!dayDragging && !dayAnim) setDayX(-scrollDays * dayStepPx());
       }, false);
     })();
 
