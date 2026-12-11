@@ -96,6 +96,38 @@
       margin-bottom:3px;
       margin-bottom:2px;
     }
+    /* "Back to now" chevron over the left end of the rain track. It stays put
+       while the rows slide, and pulses 0 → 75% → 0 while the strip is scrolled. */
+    .precip { position: relative; }
+    .precip-back {
+      position: absolute;
+      left: 0;
+      top: 40px;      /* below the wind strip */
+      bottom: 31px;   /* above the hour labels (25px + 6px margin) */
+      width: 90px;
+      z-index: 5;
+      display: none;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .precip-back.show { display: -webkit-flex; display: flex; }
+    .precip-back img {
+      width: 48px;
+      height: 48px;
+      display: none;
+      opacity: 0;
+      -webkit-animation: back-pulse 2s ease-in-out infinite;
+      animation: back-pulse 2s ease-in-out infinite;
+    }
+    .precip-back img.dark-ch      { display: block; }
+    .precip-back.over-night img.dark-ch  { display: none; }
+    .precip-back.over-night img.light-ch { display: block; }
+    @-webkit-keyframes back-pulse { 0%, 100% { opacity: 0; } 50% { opacity: 0.75; } }
+    @keyframes back-pulse         { 0%, 100% { opacity: 0; } 50% { opacity: 0.75; } }
+
     /* The three rows are wider than the screen and slide together. */
     .precip-row {
       will-change: transform;
@@ -304,12 +336,16 @@
 <body>
   <section class="forecast">
     <div class="forecast-grid" id="forecast-grid"></div>
-    <div class="forecast-credit">Forecast: Open-Meteo</div>
+    
   </section>
   <section class="precip">
     <div class="wind-strip precip-row" id="wind-strip"></div>
     <div class="precip-bars precip-row" id="precip-bars"></div>
     <div class="precip-labels-bot precip-row" id="precip-labels-bot"></div>
+    <div class="precip-back" id="precip-back">
+      <img class="dark-ch" src="shevron-dark.svg" alt="Back to now" />
+      <img class="light-ch" src="shevron-light.svg" alt="" />
+    </div>
   </section>
   <main>
     <div class="stack" id="stack">
@@ -1092,6 +1128,8 @@
           entries[j].barPx = px;
         }
         precipEntries = entries;
+        precipNight = nightFlags;
+        updateBackChevron();
         precipAvail = avail;
         drawTempLine(barsEl, entries, avail, scrollHours);
       }, 0);
@@ -1118,6 +1156,7 @@
     var scrollHours = 0;          // whole hours scrolled while at rest
     var precipHours = 0;          // hours loaded into the strip
     var precipEntries = null, precipAvail = 0;
+    var precipNight = [];         // night flag per loaded hour
     var stripX = 0;
     var dragging = false, animFrame = 0, idleTimer = 0, renderPending = false;
     var dragStartFinger = 0, dragStartX = 0, samples = [];
@@ -1137,6 +1176,22 @@
         st.webkitTransform = t;
         st.transform = t;
       }
+      updateBackChevron();
+    }
+
+    // Shown while the strip is scrolled more than half an hour from now.
+    // Dark chevron over daytime hours, light chevron over night hours.
+    function updateBackChevron() {
+      var el = document.getElementById('precip-back');
+      if (!el) return;
+      var step = hourStepPx();
+      var cls = 'precip-back';
+      if (step > 0 && stripX < -step / 2) {
+        // The hour under the chevron's centre (45px = half its width).
+        var idx = Math.floor((45 - stripX - 2) / step);
+        cls += precipNight[idx] ? ' show over-night' : ' show';
+      }
+      if (el.className !== cls) el.className = cls;
     }
 
     function stopAnim() {
@@ -1223,6 +1278,18 @@
     }
 
     (function () {
+      // Tapping the chevron eases the strip back to now. It stops the event
+      // so the tap isn't also treated as the start of a drag.
+      var back = document.getElementById('precip-back');
+      function backTap(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        clearTimeout(idleTimer);
+        returnToNow();
+      }
+      back.addEventListener('touchstart', backTap, false);
+      back.addEventListener('mousedown', backTap, false);
+
       var sec = document.getElementById('precip-bars').parentNode;
       sec.addEventListener('touchstart', function (e) {
         if (e.touches.length === 1) dragStart(e.touches[0].clientX);
